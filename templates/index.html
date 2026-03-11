@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Voice AI Latency Comparison — STS vs STT/TTS</title>
+    <title>Voice AI Latency Comparison — STS (Streaming) vs STT+TTS (Sequential)</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <style>
         :root {
@@ -153,7 +153,7 @@
     <div class="header">
         <div>
             <h1>Voice AI Latency Comparison</h1>
-            <div class="subtitle">Compare STS (end-to-end) vs STT/TTS (end-to-end) pipeline latency</div>
+            <div class="subtitle">Compare STS (Streaming) vs STT+TTS (Sequential) pipeline latency</div>
         </div>
         <span class="badge">Azure Speech</span>
     </div>
@@ -173,8 +173,8 @@
             <h2>Customer Query</h2>
             <p style="color:var(--text-muted);font-size:0.85rem;margin-bottom:1rem;">
                 Record or upload a customer audio query. The same audio will be processed through both
-                <strong style="color:var(--sts-color)">STS</strong> and
-                <strong style="color:var(--stt-tts-color)">STT/TTS</strong> pipelines to compare latency.
+                <strong style="color:var(--sts-color)">STS (Streaming)</strong> and
+                <strong style="color:var(--stt-tts-color)">STT+TTS (Sequential)</strong> pipelines to compare latency.
             </p>
             <div class="record-controls" style="margin-bottom:1rem;">
                 <button class="btn btn-primary" id="btn-record" onclick="toggleRecording()">🎙️ Record Audio</button>
@@ -216,7 +216,7 @@
         <div class="loading-overlay" id="loading">
             <div class="spinner" style="width:32px;height:32px;border-width:3px;"></div>
             <span>Running comparison benchmark...</span>
-            <span class="progress-text" id="loading-progress">Processing both STS and STT/TTS pipelines</span>
+            <span class="progress-text" id="loading-progress">Processing both STS (Streaming) and STT+TTS (Sequential) pipelines</span>
         </div>
 
         <!-- ============ Results ============ -->
@@ -238,9 +238,9 @@
             <div class="results-grid">
                 <!-- STS Results -->
                 <div class="card" style="border-top: 3px solid var(--sts-color);">
-                    <h2 style="color:var(--sts-color);">STS (End-to-End)</h2>
+                    <h2 style="color:var(--sts-color);">STS (Streaming)</h2>
                     <p style="color:var(--text-muted);font-size:0.8rem;margin-bottom:1rem;">
-                        Audio → STT → TTS → Audio measured as one continuous pipeline
+                        Continuous STT recognition with overlapped TTS — synthesis begins as soon as speech is recognized
                     </p>
                     <div id="sts-summary"></div>
                     <div id="sts-breakdown"></div>
@@ -252,9 +252,9 @@
 
                 <!-- STT/TTS Results -->
                 <div class="card" style="border-top: 3px solid var(--stt-tts-color);">
-                    <h2 style="color:var(--stt-tts-color);">STT/TTS (End-to-End)</h2>
+                    <h2 style="color:var(--stt-tts-color);">STT+TTS (Sequential)</h2>
                     <p style="color:var(--text-muted);font-size:0.8rem;margin-bottom:1rem;">
-                        Audio → STT → TTS → Audio with individually timed components
+                        Full STT completes → then TTS starts — two discrete, back-to-back API calls
                     </p>
                     <div id="stt-tts-summary"></div>
                     <div id="stt-tts-breakdown"></div>
@@ -270,11 +270,11 @@
                 <h2>Pipeline Breakdown — STT vs TTS Contribution</h2>
                 <div class="results-grid">
                     <div>
-                        <h2 style="color:var(--sts-color);font-size:0.95rem;text-align:center;margin-bottom:0.5rem;">STS Breakdown</h2>
+                        <h2 style="color:var(--sts-color);font-size:0.95rem;text-align:center;margin-bottom:0.5rem;">STS (Streaming) Breakdown</h2>
                         <div class="chart-container"><canvas id="sts-stack-chart"></canvas></div>
                     </div>
                     <div>
-                        <h2 style="color:var(--stt-tts-color);font-size:0.95rem;text-align:center;margin-bottom:0.5rem;">STT/TTS Breakdown</h2>
+                        <h2 style="color:var(--stt-tts-color);font-size:0.95rem;text-align:center;margin-bottom:0.5rem;">STT+TTS (Sequential) Breakdown</h2>
                         <div class="chart-container"><canvas id="stt-tts-stack-chart"></canvas></div>
                     </div>
                 </div>
@@ -285,8 +285,8 @@
         <div class="empty-state" id="empty-state">
             <div class="icon">🎙️</div>
             <p>Record or upload a customer audio query to compare<br>
-            <strong style="color:var(--sts-color)">STS</strong> vs
-            <strong style="color:var(--stt-tts-color)">STT/TTS</strong> pipeline latency</p>
+            <strong style="color:var(--sts-color)">STS (Streaming)</strong> vs
+            <strong style="color:var(--stt-tts-color)">STT+TTS (Sequential)</strong> pipeline latency</p>
         </div>
     </div>
 
@@ -460,19 +460,19 @@
         if (stsAvg != null && sttTtsAvg != null) {
             const diff = sttTtsAvg - stsAvg;
             const absDiff = Math.abs(diff);
-            if (diff > 0) diffText = '<div class="sub">STS is <strong>' + absDiff + ' ms</strong> faster on average</div>';
-            else if (diff < 0) diffText = '<div class="sub">STT/TTS is <strong>' + absDiff + ' ms</strong> faster on average</div>';
+            if (diff > 0) diffText = '<div class="sub">STS (Streaming) is <strong>' + absDiff + ' ms</strong> faster on average</div>';
+            else if (diff < 0) diffText = '<div class="sub">STT+TTS (Sequential) is <strong>' + absDiff + ' ms</strong> faster on average</div>';
             else diffText = '<div class="sub">Both pipelines have the same average latency</div>';
         }
 
         document.getElementById('versus-display').innerHTML =
             '<div class="versus-side sts">' +
-                '<div class="versus-label" style="color:var(--sts-color)">STS (End-to-End)</div>' +
+                '<div class="versus-label" style="color:var(--sts-color)">STS (Streaming)</div>' +
                 '<div class="versus-value" style="color:var(--sts-color)">' + (stsAvg ?? '—') + '<small> ms avg</small></div>' +
             '</div>' +
             '<div class="versus-divider">VS</div>' +
             '<div class="versus-side stt-tts">' +
-                '<div class="versus-label" style="color:var(--stt-tts-color)">STT/TTS (End-to-End)</div>' +
+                '<div class="versus-label" style="color:var(--stt-tts-color)">STT+TTS (Sequential)</div>' +
                 '<div class="versus-value" style="color:var(--stt-tts-color)">' + (sttTtsAvg ?? '—') + '<small> ms avg</small></div>' +
             '</div>';
 
@@ -484,10 +484,10 @@
             convHTML += '<div class="conversation-box customer"><div class="role customer">Customer Query</div><div>' + escapeHtml(stsFirst.transcript) + '</div></div>';
         }
         if (stsFirst && stsFirst.audio_url) {
-            convHTML += '<div class="conversation-box ai"><div class="role ai">Voice AI Response (STS)</div><audio controls preload="none" style="width:100%;height:36px;"><source src="' + stsFirst.audio_url + '"></audio></div>';
+            convHTML += '<div class="conversation-box ai"><div class="role ai">Voice AI Response (STS Streaming)</div><audio controls preload="none" style="width:100%;height:36px;"><source src="' + stsFirst.audio_url + '"></audio></div>';
         }
         if (sttTtsFirst && sttTtsFirst.audio_url) {
-            convHTML += '<div class="conversation-box ai"><div class="role ai">Voice AI Response (STT/TTS)</div><audio controls preload="none" style="width:100%;height:36px;"><source src="' + sttTtsFirst.audio_url + '"></audio></div>';
+            convHTML += '<div class="conversation-box ai"><div class="role ai">Voice AI Response (STT+TTS Sequential)</div><audio controls preload="none" style="width:100%;height:36px;"><source src="' + sttTtsFirst.audio_url + '"></audio></div>';
         }
         document.getElementById('conversation-display').innerHTML = convHTML + (diffText ? '<div style="text-align:center;padding:0.75rem;color:var(--text-muted);font-size:0.9rem;">' + diffText + '</div>' : '');
 
@@ -537,7 +537,7 @@
                 labels,
                 datasets: [
                     {
-                        label: 'STS (E2E)',
+                        label: 'STS (Streaming)',
                         data: stsValid.map(r => r.total_latency_ms),
                         backgroundColor: '#f59e0b80',
                         borderColor: '#f59e0b',
@@ -545,7 +545,7 @@
                         borderRadius: 6,
                     },
                     {
-                        label: 'STT/TTS (E2E)',
+                        label: 'STT+TTS (Sequential)',
                         data: sttTtsValid.map(r => r.total_latency_ms),
                         backgroundColor: '#6366f180',
                         borderColor: '#6366f1',
