@@ -1,0 +1,11 @@
+flask>=3.0
+python-dotenv>=1.0
+
+# Azure Speech
+azure-cognitiveservices-speech>=1.37
+
+# Azure Identity (Entra ID auth)
+azure-identity>=1.15
+
+# Werkzeug (included with Flask, listed for clarity)
+werkzeug>=3.0

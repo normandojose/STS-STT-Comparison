@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice AI Latency Comparison — STS vs STT/TTS</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f1117;
+            --surface: #1a1d27;
+            --surface2: #242837;
+            --border: #2e3348;
+            --text: #e4e6f0;
+            --text-muted: #8b8fa3;
+            --accent: #0078d4;
+            --accent-hover: #1a8ae8;
+            --success: #22c55e;
+            --warning: #f59e0b;
+            --error: #ef4444;
+            --sts-color: #f59e0b;
+            --stt-tts-color: #6366f1;
+            --stt-sub: #818cf8;
+            --tts-sub: #34d399;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg); color: var(--text); min-height: 100vh;
+        }
+        .header {
+            background: var(--surface); border-bottom: 1px solid var(--border);
+            padding: 1.25rem 2rem; display: flex; align-items: center; gap: 1rem;
+        }
+        .header h1 {
+            font-size: 1.5rem; font-weight: 700;
+            background: linear-gradient(135deg, var(--sts-color), var(--stt-tts-color));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .header .subtitle { color: var(--text-muted); font-size: 0.875rem; }
+        .header .badge {
+            background: var(--accent); color: #fff; padding: 0.25rem 0.625rem;
+            border-radius: 0.25rem; font-size: 0.75rem; font-weight: 600;
+        }
+        .container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
+        .status-bar {
+            display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.5rem;
+            padding: 0.75rem 1rem; background: var(--surface); border-radius: 0.5rem;
+            border: 1px solid var(--border); font-size: 0.85rem;
+        }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .status-dot.ok { background: var(--success); }
+        .status-dot.err { background: var(--error); }
+        .card {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 0.75rem; padding: 1.5rem; margin-bottom: 1.5rem;
+        }
+        .card h2 { font-size: 1.125rem; font-weight: 600; margin-bottom: 1rem; }
+        .form-row { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 1rem; }
+        .form-group { display: flex; flex-direction: column; gap: 0.375rem; }
+        .form-group label { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+        select, input[type="number"] {
+            padding: 0.5rem 0.75rem; background: var(--surface2); border: 1px solid var(--border);
+            border-radius: 0.375rem; color: var(--text); font-family: inherit; font-size: 0.875rem;
+        }
+        select:focus, input:focus { outline: none; border-color: var(--accent); }
+        .btn {
+            padding: 0.625rem 1.25rem; border-radius: 0.5rem; border: none;
+            font-size: 0.875rem; font-weight: 500; cursor: pointer;
+            transition: all 0.2s; display: inline-flex; align-items: center; gap: 0.5rem;
+        }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-primary:hover { background: var(--accent-hover); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-danger { background: var(--error); color: white; }
+        .record-controls { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+        .recording-indicator { display: none; align-items: center; gap: 0.5rem; color: var(--error); font-size: 0.875rem; }
+        .recording-indicator.active { display: flex; }
+        .recording-dot { width: 10px; height: 10px; background: var(--error); border-radius: 50%; animation: pulse 1s infinite; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+        .file-upload {
+            border: 2px dashed var(--border); border-radius: 0.5rem; padding: 1.5rem;
+            text-align: center; cursor: pointer; transition: all 0.2s; position: relative;
+        }
+        .file-upload:hover { border-color: var(--accent); }
+        .file-upload input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+        .file-upload .icon { font-size: 2rem; margin-bottom: 0.5rem; }
+        .file-upload .label { color: var(--text-muted); font-size: 0.875rem; }
+        .results-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+        @media (max-width: 900px) { .results-grid { grid-template-columns: 1fr; } }
+        .chart-container { position: relative; height: 350px; }
+        .results-table { width: 100%; border-collapse: collapse; }
+        .results-table th, .results-table td {
+            padding: 0.75rem; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.875rem;
+        }
+        .results-table th { color: var(--text-muted); font-weight: 500; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
+        .latency-badge { display: inline-block; padding: 0.25rem 0.625rem; border-radius: 1rem; font-weight: 600; font-size: 0.8rem; }
+        .latency-fast { background: rgba(34,197,94,0.15); color: var(--success); }
+        .latency-medium { background: rgba(245,158,11,0.15); color: var(--warning); }
+        .latency-slow { background: rgba(239,68,68,0.15); color: var(--error); }
+        .summary-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+        .summary-card {
+            background: var(--surface2); border-radius: 0.75rem; padding: 1.25rem; text-align: center;
+            border: 1px solid var(--border);
+        }
+        .summary-card .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.5rem; letter-spacing: 0.5px; }
+        .summary-card .value { font-size: 2rem; font-weight: 700; }
+        .summary-card .sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.4rem; }
+        .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-overlay { display: none; align-items: center; justify-content: center; gap: 0.75rem; padding: 3rem; color: var(--text-muted); flex-direction: column; }
+        .loading-overlay.active { display: flex; }
+        .loading-overlay .progress-text { font-size: 0.85rem; }
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-muted); }
+        .empty-state .icon { font-size: 3rem; margin-bottom: 1rem; }
+        .pipeline-flow {
+            display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+            padding: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;
+        }
+        .pipeline-step {
+            background: var(--surface2); border-radius: 0.5rem; padding: 0.625rem 1rem;
+            text-align: center; min-width: 100px;
+        }
+        .pipeline-step .step-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; }
+        .pipeline-step .step-value { font-size: 1.25rem; font-weight: 700; margin-top: 0.25rem; }
+        .pipeline-arrow { color: var(--text-muted); font-size: 1.25rem; }
+        .versus {
+            display: flex; align-items: center; justify-content: center; gap: 2rem;
+            padding: 1.5rem; margin-bottom: 1.5rem; flex-wrap: wrap;
+        }
+        .versus-side {
+            flex: 1; min-width: 250px; text-align: center; padding: 1.5rem;
+            background: var(--surface2); border-radius: 0.75rem; border: 2px solid var(--border);
+        }
+        .versus-side.sts { border-color: var(--sts-color); }
+        .versus-side.stt-tts { border-color: var(--stt-tts-color); }
+        .versus-label { font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 0.5rem; }
+        .versus-value { font-size: 2.5rem; font-weight: 800; }
+        .versus-value small { font-size: 1rem; font-weight: 400; }
+        .versus-divider { font-size: 1.5rem; font-weight: 800; color: var(--text-muted); }
+        .conversation-box {
+            background: var(--surface2); border-radius: 0.75rem; padding: 1rem 1.25rem;
+            margin-bottom: 1rem; border-left: 3px solid var(--border);
+        }
+        .conversation-box.customer { border-left-color: var(--accent); }
+        .conversation-box.ai { border-left-color: var(--success); }
+        .conversation-box .role { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; margin-bottom: 0.375rem; }
+        .conversation-box .role.customer { color: var(--accent); }
+        .conversation-box .role.ai { color: var(--success); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>Voice AI Latency Comparison</h1>
+            <div class="subtitle">Compare STS (end-to-end) vs STT/TTS (end-to-end) pipeline latency</div>
+        </div>
+        <span class="badge">Azure Speech</span>
+    </div>
+
+    <div class="container">
+        <div class="status-bar">
+            <div class="status-dot {{ 'ok' if configured else 'err' }}"></div>
+            {% if configured %}
+                Azure Speech Service: <strong>Connected</strong> ({{ config.AZURE_SPEECH_REGION }})
+            {% else %}
+                Azure Speech Service: <strong style="color:var(--error)">Not Configured</strong> — Set environment variables in .env
+            {% endif %}
+        </div>
+
+        <!-- ============ Input Card ============ -->
+        <div class="card">
+            <h2>Customer Query</h2>
+            <p style="color:var(--text-muted);font-size:0.85rem;margin-bottom:1rem;">
+                Record or upload a customer audio query. The same audio will be processed through both
+                <strong style="color:var(--sts-color)">STS</strong> and
+                <strong style="color:var(--stt-tts-color)">STT/TTS</strong> pipelines to compare latency.
+            </p>
+            <div class="record-controls" style="margin-bottom:1rem;">
+                <button class="btn btn-primary" id="btn-record" onclick="toggleRecording()">🎙️ Record Audio</button>
+                <button class="btn btn-danger" id="btn-stop" style="display:none" onclick="stopRecording()">⏹️ Stop</button>
+                <div class="recording-indicator" id="recording-indicator">
+                    <div class="recording-dot"></div>
+                    <span>Recording... <span id="record-time">0s</span></span>
+                </div>
+            </div>
+            <div class="file-upload" style="margin-bottom:1rem;">
+                <input type="file" accept=".wav,.mp3,.ogg,.webm,.m4a,.flac" onchange="handleFileSelect(this)">
+                <div class="icon">📁</div>
+                <div class="label">Or upload an audio file (WAV, MP3, OGG, WebM)</div>
+                <div class="label" id="file-name" style="color:var(--accent);margin-top:0.5rem;"></div>
+            </div>
+            <div id="audio-preview" style="display:none;margin-bottom:1rem;">
+                <audio id="preview-player" controls style="width:100%;height:36px;"></audio>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Voice AI Voice</label>
+                    <select id="voice">
+                        <option value="en-US-JennyNeural">Jenny (Female)</option>
+                        <option value="en-US-GuyNeural">Guy (Male)</option>
+                        <option value="en-US-AriaNeural">Aria (Female)</option>
+                        <option value="en-US-DavisNeural">Davis (Male)</option>
+                        <option value="en-US-SaraNeural">Sara (Female)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Iterations</label>
+                    <input type="number" id="iterations" value="3" min="1" max="10" style="width:80px;">
+                </div>
+                <button class="btn btn-primary" id="btn-run" onclick="runComparison()" disabled>🚀 Run Comparison</button>
+            </div>
+        </div>
+
+        <!-- ============ Loading ============ -->
+        <div class="loading-overlay" id="loading">
+            <div class="spinner" style="width:32px;height:32px;border-width:3px;"></div>
+            <span>Running comparison benchmark...</span>
+            <span class="progress-text" id="loading-progress">Processing both STS and STT/TTS pipelines</span>
+        </div>
+
+        <!-- ============ Results ============ -->
+        <div id="results" style="display:none;">
+
+            <!-- Headline Comparison -->
+            <div class="versus" id="versus-display"></div>
+
+            <!-- Conversation Preview -->
+            <div id="conversation-display"></div>
+
+            <!-- Comparison Chart -->
+            <div class="card">
+                <h2>Latency Comparison per Iteration</h2>
+                <div class="chart-container"><canvas id="comparison-chart"></canvas></div>
+            </div>
+
+            <!-- Detailed Results Side by Side -->
+            <div class="results-grid">
+                <!-- STS Results -->
+                <div class="card" style="border-top: 3px solid var(--sts-color);">
+                    <h2 style="color:var(--sts-color);">STS (End-to-End)</h2>
+                    <p style="color:var(--text-muted);font-size:0.8rem;margin-bottom:1rem;">
+                        Audio → STT → TTS → Audio measured as one continuous pipeline
+                    </p>
+                    <div id="sts-summary"></div>
+                    <div id="sts-breakdown"></div>
+                    <table class="results-table">
+                        <thead><tr><th>Run</th><th>STT</th><th>TTS</th><th>Total E2E</th><th>Play</th></tr></thead>
+                        <tbody id="sts-table-body"></tbody>
+                    </table>
+                </div>
+
+                <!-- STT/TTS Results -->
+                <div class="card" style="border-top: 3px solid var(--stt-tts-color);">
+                    <h2 style="color:var(--stt-tts-color);">STT/TTS (End-to-End)</h2>
+                    <p style="color:var(--text-muted);font-size:0.8rem;margin-bottom:1rem;">
+                        Audio → STT → TTS → Audio with individually timed components
+                    </p>
+                    <div id="stt-tts-summary"></div>
+                    <div id="stt-tts-breakdown"></div>
+                    <table class="results-table">
+                        <thead><tr><th>Run</th><th>STT</th><th>TTS</th><th>Total E2E</th><th>Play</th></tr></thead>
+                        <tbody id="stt-tts-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Stacked Breakdown Chart -->
+            <div class="card">
+                <h2>Pipeline Breakdown — STT vs TTS Contribution</h2>
+                <div class="results-grid">
+                    <div>
+                        <h2 style="color:var(--sts-color);font-size:0.95rem;text-align:center;margin-bottom:0.5rem;">STS Breakdown</h2>
+                        <div class="chart-container"><canvas id="sts-stack-chart"></canvas></div>
+                    </div>
+                    <div>
+                        <h2 style="color:var(--stt-tts-color);font-size:0.95rem;text-align:center;margin-bottom:0.5rem;">STT/TTS Breakdown</h2>
+                        <div class="chart-container"><canvas id="stt-tts-stack-chart"></canvas></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============ Empty State ============ -->
+        <div class="empty-state" id="empty-state">
+            <div class="icon">🎙️</div>
+            <p>Record or upload a customer audio query to compare<br>
+            <strong style="color:var(--sts-color)">STS</strong> vs
+            <strong style="color:var(--stt-tts-color)">STT/TTS</strong> pipeline latency</p>
+        </div>
+    </div>
+
+    <script>
+    // ---- WAV Conversion ----
+    async function blobToWav(blob) {
+        const arrayBuf = await blob.arrayBuffer();
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const decoded = await audioCtx.decodeAudioData(arrayBuf);
+        const sampleRate = 16000;
+        const offline = new OfflineAudioContext(1, Math.ceil(decoded.duration * sampleRate), sampleRate);
+        const src = offline.createBufferSource();
+        src.buffer = decoded;
+        src.connect(offline.destination);
+        src.start();
+        const rendered = await offline.startRendering();
+        const pcm = rendered.getChannelData(0);
+        const wavBuf = encodeWav(pcm, sampleRate);
+        await audioCtx.close();
+        return new Blob([wavBuf], { type: 'audio/wav' });
+    }
+    function encodeWav(samples, sampleRate) {
+        const buf = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(buf);
+        function writeStr(off, str) { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); }
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, samples.length * 2, true);
+        for (let i = 0; i < samples.length; i++) {
+            const s = Math.max(-1, Math.min(1, samples[i]));
+            view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }
+        return buf;
+    }
+    async function getWavBlob(blob) {
+        if (blob instanceof File && (blob.name.endsWith('.wav') || blob.type === 'audio/wav')) return blob;
+        return await blobToWav(blob);
+    }
+
+    // ---- State ----
+    let recorder = null;
+    let audioBlob = null;
+    let charts = {};
+
+    // ---- Recording ----
+    async function toggleRecording() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const mr = new MediaRecorder(stream);
+            const chunks = [];
+            mr.ondataavailable = e => chunks.push(e.data);
+            mr.onstop = () => {
+                stream.getTracks().forEach(t => t.stop());
+                audioBlob = new Blob(chunks, { type: 'audio/webm' });
+                const url = URL.createObjectURL(audioBlob);
+                document.getElementById('preview-player').src = url;
+                document.getElementById('audio-preview').style.display = '';
+                document.getElementById('btn-run').disabled = false;
+                document.getElementById('file-name').textContent = 'Recording captured (' + recorder.seconds + 's)';
+            };
+            mr.start();
+            let sec = 0;
+            const timer = setInterval(() => { sec++; document.getElementById('record-time').textContent = sec + 's'; }, 1000);
+            recorder = { mr, timer, seconds: 0 };
+            const updateSec = setInterval(() => { recorder.seconds++; }, 1000);
+            recorder.updateSec = updateSec;
+            document.getElementById('btn-record').style.display = 'none';
+            document.getElementById('btn-stop').style.display = '';
+            document.getElementById('recording-indicator').classList.add('active');
+        } catch (err) { alert('Microphone access denied: ' + err.message); }
+    }
+
+    function stopRecording() {
+        if (recorder && recorder.mr.state !== 'inactive') recorder.mr.stop();
+        clearInterval(recorder.timer);
+        clearInterval(recorder.updateSec);
+        document.getElementById('btn-record').style.display = '';
+        document.getElementById('btn-stop').style.display = 'none';
+        document.getElementById('recording-indicator').classList.remove('active');
+    }
+
+    function handleFileSelect(input) {
+        if (input.files.length > 0) {
+            const file = input.files[0];
+            audioBlob = file;
+            document.getElementById('file-name').textContent = file.name;
+            const url = URL.createObjectURL(file);
+            document.getElementById('preview-player').src = url;
+            document.getElementById('audio-preview').style.display = '';
+            document.getElementById('btn-run').disabled = false;
+        }
+    }
+
+    // ---- Run Comparison ----
+    async function runComparison() {
+        if (!audioBlob) return;
+        document.getElementById('loading').classList.add('active');
+        document.getElementById('empty-state').style.display = 'none';
+        document.getElementById('results').style.display = 'none';
+        document.getElementById('btn-run').disabled = true;
+
+        const wavBlob = await getWavBlob(audioBlob);
+        const fd = new FormData();
+        fd.append('audio', wavBlob, 'audio.wav');
+        fd.append('voice', document.getElementById('voice').value);
+        fd.append('iterations', document.getElementById('iterations').value);
+
+        try {
+            const resp = await fetch('/api/compare', { method: 'POST', body: fd });
+            const data = await resp.json();
+            if (data.error) { alert(data.error); return; }
+            renderResults(data);
+        } catch (e) {
+            alert('Request failed: ' + e.message);
+        } finally {
+            document.getElementById('loading').classList.remove('active');
+            document.getElementById('btn-run').disabled = false;
+        }
+    }
+
+    // ---- Helpers ----
+    function latencyBadge(ms) {
+        if (ms == null) return '<span class="latency-badge latency-slow">Error</span>';
+        let cls = 'latency-fast';
+        if (ms > 2000) cls = 'latency-slow';
+        else if (ms > 800) cls = 'latency-medium';
+        return '<span class="latency-badge ' + cls + '">' + ms + ' ms</span>';
+    }
+
+    function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+    function summaryHTML(stats, colorVar) {
+        return '<div class="summary-cards" style="grid-template-columns:repeat(3,1fr);">' +
+            '<div class="summary-card"><div class="label">Min</div><div class="value" style="color:var(' + colorVar + ')">' + (stats.min_ms ?? '—') + '<small> ms</small></div></div>' +
+            '<div class="summary-card"><div class="label">Avg</div><div class="value" style="color:var(' + colorVar + ')">' + (stats.avg_ms ?? '—') + '<small> ms</small></div></div>' +
+            '<div class="summary-card"><div class="label">Max</div><div class="value" style="color:var(' + colorVar + ')">' + (stats.max_ms ?? '—') + '<small> ms</small></div></div>' +
+        '</div>';
+    }
+
+    function breakdownHTML(sttAvg, ttsAvg, totalAvg, sttColor, ttsColor, totalColor) {
+        return '<div class="pipeline-flow">' +
+            '<div class="pipeline-step"><div class="step-label">STT</div><div class="step-value" style="color:' + sttColor + '">' + (sttAvg ?? '—') + '<small> ms</small></div></div>' +
+            '<div class="pipeline-arrow">→</div>' +
+            '<div class="pipeline-step"><div class="step-label">TTS</div><div class="step-value" style="color:' + ttsColor + '">' + (ttsAvg ?? '—') + '<small> ms</small></div></div>' +
+            '<div class="pipeline-arrow">=</div>' +
+            '<div class="pipeline-step"><div class="step-label">Total</div><div class="step-value" style="color:' + totalColor + '">' + (totalAvg ?? '—') + '<small> ms</small></div></div>' +
+        '</div>';
+    }
+
+    // ---- Render Results ----
+    function renderResults(data) {
+        document.getElementById('results').style.display = '';
+
+        const stsS = data.sts.summary;
+        const sttTtsS = data.stt_tts.summary;
+
+        // Headline comparison
+        const stsAvg = stsS.total.avg_ms;
+        const sttTtsAvg = sttTtsS.total.avg_ms;
+        let diffText = '';
+        if (stsAvg != null && sttTtsAvg != null) {
+            const diff = sttTtsAvg - stsAvg;
+            const absDiff = Math.abs(diff);
+            if (diff > 0) diffText = '<div class="sub">STS is <strong>' + absDiff + ' ms</strong> faster on average</div>';
+            else if (diff < 0) diffText = '<div class="sub">STT/TTS is <strong>' + absDiff + ' ms</strong> faster on average</div>';
+            else diffText = '<div class="sub">Both pipelines have the same average latency</div>';
+        }
+
+        document.getElementById('versus-display').innerHTML =
+            '<div class="versus-side sts">' +
+                '<div class="versus-label" style="color:var(--sts-color)">STS (End-to-End)</div>' +
+                '<div class="versus-value" style="color:var(--sts-color)">' + (stsAvg ?? '—') + '<small> ms avg</small></div>' +
+            '</div>' +
+            '<div class="versus-divider">VS</div>' +
+            '<div class="versus-side stt-tts">' +
+                '<div class="versus-label" style="color:var(--stt-tts-color)">STT/TTS (End-to-End)</div>' +
+                '<div class="versus-value" style="color:var(--stt-tts-color)">' + (sttTtsAvg ?? '—') + '<small> ms avg</small></div>' +
+            '</div>';
+
+        // Conversation preview (from first successful run)
+        const stsFirst = data.sts.results.find(r => r.transcript && !r.error);
+        const sttTtsFirst = data.stt_tts.results.find(r => r.transcript && !r.error);
+        let convHTML = '';
+        if (stsFirst) {
+            convHTML += '<div class="conversation-box customer"><div class="role customer">Customer Query</div><div>' + escapeHtml(stsFirst.transcript) + '</div></div>';
+        }
+        if (stsFirst && stsFirst.audio_url) {
+            convHTML += '<div class="conversation-box ai"><div class="role ai">Voice AI Response (STS)</div><audio controls preload="none" style="width:100%;height:36px;"><source src="' + stsFirst.audio_url + '"></audio></div>';
+        }
+        if (sttTtsFirst && sttTtsFirst.audio_url) {
+            convHTML += '<div class="conversation-box ai"><div class="role ai">Voice AI Response (STT/TTS)</div><audio controls preload="none" style="width:100%;height:36px;"><source src="' + sttTtsFirst.audio_url + '"></audio></div>';
+        }
+        document.getElementById('conversation-display').innerHTML = convHTML + (diffText ? '<div style="text-align:center;padding:0.75rem;color:var(--text-muted);font-size:0.9rem;">' + diffText + '</div>' : '');
+
+        // STS detail panel
+        document.getElementById('sts-summary').innerHTML = summaryHTML(stsS.total, '--sts-color');
+        document.getElementById('sts-breakdown').innerHTML = breakdownHTML(
+            stsS.stt.avg_ms, stsS.tts.avg_ms, stsS.total.avg_ms,
+            'var(--stt-sub)', 'var(--tts-sub)', 'var(--sts-color)'
+        );
+        document.getElementById('sts-table-body').innerHTML = data.sts.results.map(r =>
+            '<tr><td>#' + r.run + '</td><td>' + latencyBadge(r.stt_latency_ms) + '</td><td>' + latencyBadge(r.tts_latency_ms) + '</td><td>' + latencyBadge(r.total_latency_ms) + '</td><td>' +
+            (r.audio_url ? '<audio controls preload="none" style="height:32px;width:120px;"><source src="' + r.audio_url + '"></audio>' :
+            (r.error ? '<span style="color:var(--error);font-size:0.8rem;">' + escapeHtml(r.error) + '</span>' : '—')) + '</td></tr>'
+        ).join('');
+
+        // STT/TTS detail panel
+        document.getElementById('stt-tts-summary').innerHTML = summaryHTML(sttTtsS.total, '--stt-tts-color');
+        document.getElementById('stt-tts-breakdown').innerHTML = breakdownHTML(
+            sttTtsS.stt.avg_ms, sttTtsS.tts.avg_ms, sttTtsS.total.avg_ms,
+            'var(--stt-sub)', 'var(--tts-sub)', 'var(--stt-tts-color)'
+        );
+        document.getElementById('stt-tts-table-body').innerHTML = data.stt_tts.results.map(r =>
+            '<tr><td>#' + r.run + '</td><td>' + latencyBadge(r.stt_latency_ms) + '</td><td>' + latencyBadge(r.tts_latency_ms) + '</td><td>' + latencyBadge(r.total_latency_ms) + '</td><td>' +
+            (r.audio_url ? '<audio controls preload="none" style="height:32px;width:120px;"><source src="' + r.audio_url + '"></audio>' :
+            (r.error ? '<span style="color:var(--error);font-size:0.8rem;">' + escapeHtml(r.error) + '</span>' : '—')) + '</td></tr>'
+        ).join('');
+
+        // Comparison chart (grouped bars)
+        renderComparisonChart(data);
+
+        // Stacked breakdown charts
+        renderStackedChart('sts-stack-chart', data.sts.results, '#f59e0b');
+        renderStackedChart('stt-tts-stack-chart', data.stt_tts.results, '#6366f1');
+    }
+
+    function renderComparisonChart(data) {
+        const stsValid = data.sts.results.filter(r => r.total_latency_ms != null && !r.error);
+        const sttTtsValid = data.stt_tts.results.filter(r => r.total_latency_ms != null && !r.error);
+        const maxRuns = Math.max(stsValid.length, sttTtsValid.length);
+        const labels = [];
+        for (let i = 0; i < maxRuns; i++) labels.push('Iteration ' + (i + 1));
+
+        if (charts['comparison-chart']) charts['comparison-chart'].destroy();
+        charts['comparison-chart'] = new Chart(document.getElementById('comparison-chart'), {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'STS (E2E)',
+                        data: stsValid.map(r => r.total_latency_ms),
+                        backgroundColor: '#f59e0b80',
+                        borderColor: '#f59e0b',
+                        borderWidth: 2,
+                        borderRadius: 6,
+                    },
+                    {
+                        label: 'STT/TTS (E2E)',
+                        data: sttTtsValid.map(r => r.total_latency_ms),
+                        backgroundColor: '#6366f180',
+                        borderColor: '#6366f1',
+                        borderWidth: 2,
+                        borderRadius: 6,
+                    },
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#8b8fa3', font: { size: 13 } } },
+                    tooltip: { callbacks: { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y + ' ms' } },
+                },
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: 'Latency (ms)', color: '#8b8fa3' }, ticks: { color: '#8b8fa3' }, grid: { color: '#2e3348' } },
+                    x: { ticks: { color: '#8b8fa3' }, grid: { display: false } },
+                }
+            }
+        });
+    }
+
+    function renderStackedChart(canvasId, results, accentColor) {
+        const valid = results.filter(r => r.total_latency_ms != null && !r.error);
+        if (charts[canvasId]) charts[canvasId].destroy();
+        charts[canvasId] = new Chart(document.getElementById(canvasId), {
+            type: 'bar',
+            data: {
+                labels: valid.map(r => 'Run ' + r.run),
+                datasets: [
+                    { label: 'STT', data: valid.map(r => r.stt_latency_ms), backgroundColor: '#818cf899', borderColor: '#818cf8', borderWidth: 2, borderRadius: 6 },
+                    { label: 'TTS', data: valid.map(r => r.tts_latency_ms), backgroundColor: '#34d39999', borderColor: '#34d399', borderWidth: 2, borderRadius: 6 },
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#8b8fa3' } },
+                    tooltip: { callbacks: { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y + ' ms' } },
+                },
+                scales: {
+                    y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Latency (ms)', color: '#8b8fa3' }, ticks: { color: '#8b8fa3' }, grid: { color: '#2e3348' } },
+                    x: { stacked: true, ticks: { color: '#8b8fa3' }, grid: { display: false } },
+                }
+            }
+        });
+    }
+    </script>
+</body>
+</html>
